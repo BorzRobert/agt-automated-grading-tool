@@ -9,9 +9,19 @@ def load_image_from_bytes(data: bytes) -> np.ndarray:
         raise ValueError("Could not decode image")
     return image_array_decoded
 
+# Pixels below this level of the paper-normalised ink channel count as ink.
+INK_LEVEL = 217  # 85 % of the paper brightness (255)
+
+
 def compute_fill_confidence(region_of_interest_gray: np.ndarray) -> float:
-    """Compute how filled a box is (0..1 scale)."""
-    _, threshold = cv2.threshold(region_of_interest_gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    black = np.count_nonzero(threshold == 0)
-    total = threshold.size
-    return float(black / total) if total > 0 else 0.0
+    """Fraction (0..1) of the region covered by ink.
+
+    Expects the interior of a checkbox taken from the paper-normalised ink
+    channel produced by `ImageProcessor` (paper ~255, any pen colour dark).
+    An empty box is ~0 and a filled box is typically above 0.5, even when
+    marked with a pale or hatched pen stroke.
+    """
+    total = region_of_interest_gray.size
+    if total == 0:
+        return 0.0
+    return float(np.count_nonzero(region_of_interest_gray < INK_LEVEL) / total)

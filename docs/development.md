@@ -31,7 +31,7 @@ pip install -r requirements.txt
 pytest -v -m "not manual_dataset"
 ```
 
-The `manual_dataset` tests are opt-in (they need the `AGT_MANUAL_DATASET_DIR` environment variable) and are never run by CI.
+The real-scan regression suite (`server/tests/test_real_scans.py`, 50 committed images with ground truth) runs as part of plain `pytest` and therefore in CI. The `manual_dataset` tests are opt-in (they need the `AGT_MANUAL_DATASET_DIR` environment variable) and are never run by CI.
 
 Frontend (Node 20):
 

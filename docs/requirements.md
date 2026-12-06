@@ -3,7 +3,7 @@
 > **Purpose.** This document turns the owner's draft list ("Aspects to address gradually") into requirements written against the *current* state of the repository, so an agent can later derive an implementation plan from it.
 > It is **not** an implementation plan: it states what must be true, what exists today, and what is still undecided.
 >
-> **Status of every item:** not started. Items are independent unless a *Depends on* line says otherwise.
+> **Status of every item:** not started, unless the item heading is marked **✅ DONE**. Items are independent unless a *Depends on* line says otherwise.
 > **Wording:** MUST = required, SHOULD = desired, MAY = optional.
 > **Decisions:** all former open questions are resolved (see §7). All three former "maybe" items (REQ-06, REQ-10, REQ-11) are **GO**.
 
@@ -35,8 +35,8 @@
   - `debug_results/<original image filename>` – debug visualisation images.
   - Debug images are written to a shared relative folder `./debug_results` (named by the uploaded filename) and wiped after each job. Two concurrent jobs or two images with the same filename would collide.
 - `grader.py` – `Grader.grade(image_name, image_bytes, configuration, fill_threshold)`:
-  - Detects the grid via `ImageProcessor.detect_guided_boxes`, groups boxes into rows (10 px tolerance), takes the first `number_of_questions` rows.
-  - Per box: pads ROI by 15 %, `compute_fill_confidence` (Otsu binarisation → ratio of black pixels, 0..1). A choice is "selected" if `confidence > fill_threshold`.
+  - Detects the grid via `ImageProcessor.detect_guided_boxes` (which also snaps every box onto the printed checkbox outline, correcting residual skew drift), and takes the boxes row-major (`number_of_choices` boxes per question).
+  - Per box: measures the interior (25 % inset, so the printed outline is ignored) of the paper-normalised "ink channel" (per-pixel minimum of the colour channels, so pale pen strokes count); `compute_fill_confidence` = fraction of ink pixels (0..1). A choice is "selected" if `confidence > fill_threshold`.
   - A question is correct **only if the selected set exactly equals the correct set** (all-or-nothing). `score_percent = correct_count / number_of_questions * 100`. Questions missing from the config get `is_correct = None`.
   - Letters are `A–F` (max 6 choices).
 - `models.py` – `GradeRequestConfig{correct_answers: Dict[int, Letter | List[Letter]]}`, `BoxResult{question, selected, is_correct, confidences}`, `GradeResult{total_questions, correct_count, score_percent, per_question, debug}`.
@@ -218,7 +218,8 @@
 
 ## 4. Engineering process, docs and automation
 
-### REQ-12 – CI pipeline running server and frontend tests
+### REQ-12 – CI pipeline running server and frontend tests ✅ DONE
+**Status: DONE** – implemented in `.github/workflows/ci.yml` (jobs `server`, `frontend` and the aggregate `ci` check); `deploy-pages.yml` now runs lint and tests before building; docs updated in `docs/development.md` and `docs/contributing.md`. `httpx2` was added to `server/requirements.txt` because Starlette ≥ 1.x's `TestClient` requires it (move it to `requirements-dev.txt` with REQ-02). **Remaining manual step:** mark `ci` and `naming / check` as required status checks in the branch protection settings of `main`.
 **Goal:** Tests run automatically for every PR and for every change merged to `main`.
 **Current state:** No test workflow exists (only `deploy-pages.yml` and `naming.yml`). Backend tests: `cd server && pytest -v`. Frontend: `cd frontend && npm ci && npm run lint && npm run build && npm test`.
 **Requirements**
@@ -248,6 +249,7 @@
 - MUST end with a recommendation and an outline (not full implementation) of the workflow/config changes required, plus effort estimate. Implementation is a separate follow-up item.
 
 ### REQ-15 – Automated regression tests with ≥ 25 real scanned images
+**Status: IMPLEMENTED for the multiple-choice dataset** – 50 anonymised scans (10 per version V1–V5) with ground-truth manifest and answer keys in `server/tests/fixtures/real_scans/`, tests in `server/tests/test_real_scans.py` (grid 30×4, per-box selections, per-question correctness, final grade, HTTP end-to-end). Still open: generated-template and degraded-image edge cases, multi-page sets (REQ-08).
 **Goal:** A repeatable regression suite exercising the full grading pipeline on **at least 25 scanned images**, run automatically (REQ-12).
 **Current state:** Tests use synthetic images; real scans are deliberately **not** committed ("privacy/size", see `server/README.md`); `test_manual_dataset.py` is opt-in via `AGT_MANUAL_DATASET_DIR` and only checks detection completeness against a dummy config (it also uses a bare `from grader import Grader`, relying on `conftest.py` path hacks).
 **Prerequisite (input from the developer):** the developer has provided an already-anonymised dataset at `C:\Users\r_bor\Downloads\Multiple choice solved` (outside the repo): `All/` with 115 JPGs (38.6 MB, ≈ 340 KB each) and `V1/`…`V5/` with 22–24 JPGs each, which together are the same 115 files split by exam version (file names are candidate numbers, 101–259). **No ground truth (expected answers / answer key per version) was found in that folder.** Before the regression assertions are implemented, the developer MUST provide, per version V1–V5, the answer-key config and the expected selected answers and/or expected grade per image (manifest). The agent MUST NOT invent, guess or auto-derive the expected results from the grader's own output, and MUST stop and ask if they are missing, incomplete or ambiguous (e.g. an image without an expected result). Until then the dataset can be used for detection-only checks (grid found, expected row/column counts) and as input for the degraded-image edge cases below. Manifest format/layout is to be agreed at the start of the work (suggested: `manifest.json` next to the images mapping file → `{version, expected_answers, expected_grade}`).

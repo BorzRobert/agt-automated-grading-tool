@@ -25,19 +25,28 @@ pip install -r requirements.txt
 
 ## Testing
 
-Unit tests use `pytest` and synthetically generated grid images (no external
-assets required), covering the perfectly-aligned regression baseline, rotated
-scans (deskew), and faint/broken guide lines (adaptive threshold fallback):
+Unit tests use `pytest` and synthetically generated grid images, covering the
+perfectly-aligned regression baseline, rotated scans (deskew), and
+faint/broken guide lines (adaptive threshold fallback):
 
 ```bash
 cd server
 pytest -v
 ```
 
-Real scanned sample images are intentionally **not** committed to this repo
-(privacy/size). If you have a local dataset of scanned sheets, point
-`AGT_MANUAL_DATASET_DIR` at it and run tests marked `manual_dataset` (once
-added) to spot-check detection success rate against real photos:
+`tests/test_real_scans.py` is a regression suite on 50 real, already
+anonymised scanned answer sheets (10 per exam version, V1–V5) committed under
+`tests/fixtures/real_scans/` (JPEG q75, no EXIF, ~19 MB, no Git LFS). The
+`manifest.json` stores for every image the answers that are actually marked on
+the sheet (checked by eye, not taken from the grader's output) and the
+resulting grade for the version's answer key (`config_V<n>.json`); the tests
+assert the detected grid (30 × 4), each selected box, per-question
+correctness, the final score and the HTTP flow (`/grade/` → `/progress` →
+`/result`). Before adding images, make sure no personal data is visible.
+
+The full 115-image set is not committed. To spot-check detection on it (or on
+another local dataset), point `AGT_MANUAL_DATASET_DIR` at it and run the
+`manual_dataset` tests:
 
 ```bash
 AGT_MANUAL_DATASET_DIR="/path/to/your/scanned/sheets" pytest -m manual_dataset -v

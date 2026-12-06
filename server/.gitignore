@@ -84,6 +84,9 @@ test_images/
 *.png
 *.tif
 *.tiff
+
+# Real scan fixtures used by tests/test_real_scans.py
+!tests/fixtures/real_scans/**/*.jpg
 *.bmp
 
 # ===================================

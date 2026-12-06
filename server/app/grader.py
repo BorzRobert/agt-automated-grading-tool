@@ -19,25 +19,14 @@ class Grader:
         fill_threshold: float = 0.5,
     ) -> GradeResult:
         image = load_image_from_bytes(image_bytes)
-        boxes, grayscale_image, number_of__questions, number_of_choices = self.image_processor.detect_guided_boxes(image_name, image)
+        boxes, ink_image, number_of__questions, number_of_choices = self.image_processor.detect_guided_boxes(image_name, image)
 
-        # Group boxes by rows
-        tolerance = 10 # vertical tolerance for two boxes to be considered in the same row
-        boxes_sorted = sorted(boxes, key=lambda b: (b[1], b[0])) # sort all boxes by top left corner
-        rows = []
-        for box in boxes_sorted:
-            x, y, w, h = box
-            placed = False
-            for r in rows:
-                if abs(r[0][1] - y) <= tolerance:
-                    r.append(box)
-                    placed = True
-                    break
-            if not placed:
-                rows.append([box])
-        rows = [sorted(r, key=lambda b: b[0]) for r in sorted(rows, key=lambda r: r[0][1])]
-
-        question_boxes = rows[:number_of__questions]
+        # The detector returns boxes row-major (all choices of question 1, then question 2, ...).
+        # Chunking is used instead of grouping by y because residual skew makes boxes of one row differ in y.
+        question_boxes = [
+            boxes[start:start + number_of_choices]
+            for start in range(0, len(boxes), number_of_choices)
+        ][:number_of__questions]
 
         per_question_results = []
         correct_count = 0
@@ -50,11 +39,10 @@ class Grader:
                     break
                 letter = LETTER_MAP[current_index] if current_index < len(LETTER_MAP) else f"Col{current_index+1}"
                 x, y, w, h = box
-                pad = int(min(w, h) * 0.15)
-                x0, y0 = max(0, x - pad), max(0, y - pad)
-                x1, y1 = x + w + pad, y + h + pad
-                region_of_interest_gray = grayscale_image[y0:y1, x0:x1]
-                confidence = compute_fill_confidence(region_of_interest_gray)
+                # Only the interior is measured so the printed box outline never counts as ink.
+                inset = int(min(w, h) * 0.25)
+                region_of_interest = ink_image[y + inset:y + h - inset, x + inset:x + w - inset]
+                confidence = compute_fill_confidence(region_of_interest)
                 letter_confidence[letter] = confidence
                 if confidence > fill_threshold:
                     selected_letters.append(letter)
@@ -85,7 +73,7 @@ class Grader:
             per_question=per_question_results,
             debug={
                 "boxes_detected": len(boxes),
-                "rows": len(rows),
+                "rows": len(question_boxes),
                 "questions_detected": number_of__questions,
                 "choices_detected": number_of_choices
             } if self.debug else None

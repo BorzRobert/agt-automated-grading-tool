@@ -68,14 +68,38 @@ class ImageProcessor:
     MIN_SKEW_CORRECTION_DEGREES = 2.0
     MAX_SKEW_CORRECTION_DEGREES = 15.0
 
+    # Residual skew below MIN_SKEW_CORRECTION_DEGREES still shifts the boxes
+    # (built from guide lines far away from the checkboxes) by up to about
+    # half a box. Each box is therefore snapped onto the printed checkbox
+    # outline found within this search margin (as a ratio of the box size).
+    BOX_SNAP_MARGIN_RATIO = 0.6
+    # Minimum frame-vs-surrounding contrast for a snapped position to be trusted.
+    BOX_SNAP_MIN_SCORE = 0.12
+    # A snapped position within this many pixels of the fitted global
+    # (affine) offset model counts as an inlier of that model.
+    BOX_SNAP_INLIER_PX = 3
+    BOX_SNAP_MIN_INLIER_FRACTION = 0.5
+    # Boxes whose median width/height ratio falls outside this range are not
+    # square checkboxes, so snapping is skipped.
+    BOX_SNAP_ASPECT_RANGE = (0.6, 1.6)
+
+    # Percentile of the ink channel regarded as the blank-paper brightness.
+    INK_PAPER_PERCENTILE = 70
+
     def __init__(self, debug):
         self.debug = debug
         self.debug_image = None
 
     def detect_guided_boxes(self, image_name: str, image: np.ndarray) -> Tuple[List[Tuple[int, int, int, int]], np.ndarray, int, int]:
-        """Detect boxes using the guiding lines."""
+        """Detect boxes using the guiding lines.
+
+        Returns the boxes (row-major: all choices of question 1, then question 2, ...),
+        the deskewed "ink channel" image the boxes refer to (see `_ink_channel`),
+        the number of questions and the number of choices.
+        """
 
         grayscale_image, binary_image = self._binarize(image)
+        ink_image = self._ink_channel(image)
 
         separator_y: Optional[int] = None
         horizontal_lines: List[int] = []
@@ -86,6 +110,8 @@ class ImageProcessor:
 
         try:
             grayscale_image, binary_image, skew_angle = self._deskew(grayscale_image, binary_image)
+            if skew_angle != 0.0:
+                ink_image = self._rotate(ink_image, skew_angle, cv2.INTER_CUBIC, cv2.BORDER_REPLICATE)
 
             separator_y = self._find_separator_row(binary_image)
             if separator_y is None:
@@ -115,8 +141,9 @@ class ImageProcessor:
                 )
 
             boxes = self._build_boxes(horizontal_lines, vertical_lines, number_of_questions, number_of_choices)
+            boxes = self._snap_boxes_to_checkboxes(binary_image, boxes)
 
-            return boxes, grayscale_image, number_of_questions, number_of_choices
+            return boxes, ink_image, number_of_questions, number_of_choices
 
         except GridDetectionError:
             raise
@@ -163,20 +190,114 @@ class ImageProcessor:
         if abs(angle) < self.MIN_SKEW_CORRECTION_DEGREES or abs(angle) > self.MAX_SKEW_CORRECTION_DEGREES:
             return grayscale_image, binary_image, 0.0
 
-        height, width = binary_image.shape
-        center = (width // 2, height // 2)
-        rotation_matrix = cv2.getRotationMatrix2D(center, angle, 1.0)
-
-        rotated_grayscale = cv2.warpAffine(
-            grayscale_image, rotation_matrix, (width, height),
-            flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE,
-        )
-        rotated_binary = cv2.warpAffine(
-            binary_image, rotation_matrix, (width, height),
-            flags=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0,
-        )
+        rotated_grayscale = self._rotate(grayscale_image, angle, cv2.INTER_CUBIC, cv2.BORDER_REPLICATE)
+        rotated_binary = self._rotate(binary_image, angle, cv2.INTER_NEAREST, cv2.BORDER_CONSTANT)
 
         return rotated_grayscale, rotated_binary, angle
+
+    @staticmethod
+    def _rotate(image: np.ndarray, angle: float, interpolation: int, border_mode: int) -> np.ndarray:
+        height, width = image.shape[:2]
+        rotation_matrix = cv2.getRotationMatrix2D((width // 2, height // 2), angle, 1.0)
+        return cv2.warpAffine(
+            image, rotation_matrix, (width, height),
+            flags=interpolation, borderMode=border_mode, borderValue=0,
+        )
+
+    def _ink_channel(self, image: np.ndarray) -> np.ndarray:
+        """Brightness image where any ink (black, blue, ...) is dark and blank paper is ~255.
+
+        The per-pixel minimum over the colour channels keeps pale coloured
+        pen strokes clearly darker than the paper (a plain grayscale
+        conversion washes them out), and the result is scaled so that the
+        paper level is 255 regardless of scanner exposure/paper tint.
+        """
+        ink = image.min(axis=2) if image.ndim == 3 else image
+        paper_level = float(np.percentile(ink, self.INK_PAPER_PERCENTILE))
+        if paper_level < 1.0:
+            return ink.copy()
+        return np.clip(ink.astype(np.float32) * (255.0 / paper_level), 0, 255).astype(np.uint8)
+
+    def _snap_boxes_to_checkboxes(
+        self,
+        binary_image: np.ndarray,
+        boxes: List[Tuple[int, int, int, int]],
+    ) -> List[Tuple[int, int, int, int]]:
+        """Align the guide-line based boxes with the printed checkbox outlines.
+
+        Each box is matched against a square-frame template around its
+        nominal position, then a global affine offset model (robustly fitted
+        to all matches) gives the final position, which removes the drift
+        caused by small residual skew and outlier matches. The original boxes
+        are returned unchanged when no reliable checkbox outlines are found
+        (e.g. grids without printed squares).
+        """
+        if len(boxes) < 6:
+            return boxes
+        widths = np.array([b[2] for b in boxes], dtype=float)
+        heights = np.array([b[3] for b in boxes], dtype=float)
+        side = int(round(float(np.median(heights))))
+        aspect = float(np.median(widths)) / max(float(np.median(heights)), 1.0)
+        if side < 12 or not (self.BOX_SNAP_ASPECT_RANGE[0] <= aspect <= self.BOX_SNAP_ASPECT_RANGE[1]):
+            return boxes
+
+        thickness = max(2, int(round(side * 0.1)))
+        margin = int(round(side * self.BOX_SNAP_MARGIN_RATIO))
+        kernel_size = side + 2 * thickness
+        frame_mask = np.zeros((kernel_size, kernel_size), dtype=bool)
+        frame_mask[thickness:-thickness, thickness:-thickness] = True
+        frame_mask[2 * thickness:-2 * thickness, 2 * thickness:-2 * thickness] = False
+        outside_mask = np.ones((kernel_size, kernel_size), dtype=bool)
+        outside_mask[thickness:-thickness, thickness:-thickness] = False
+        kernel = np.zeros((kernel_size, kernel_size), dtype=np.float32)
+        kernel[frame_mask] = 1.0 / frame_mask.sum()
+        kernel[outside_mask] = -1.0 / outside_mask.sum()
+
+        ink = (binary_image > 0).astype(np.float32)
+        image_height, image_width = ink.shape
+        search = kernel_size + 2 * margin
+        matches: List[Optional[Tuple[int, int]]] = []
+        for x, y, width, height in boxes:
+            left = int(round(x + width / 2.0 - side / 2.0 - thickness - margin))
+            top = int(round(y + height / 2.0 - side / 2.0 - thickness - margin))
+            if left < 0 or top < 0 or left + search > image_width or top + search > image_height:
+                matches.append(None)
+                continue
+            response = cv2.matchTemplate(ink[top:top + search, left:left + search], kernel, cv2.TM_CCORR)
+            _, best_score, _, best_location = cv2.minMaxLoc(response)
+            if best_score < self.BOX_SNAP_MIN_SCORE:
+                matches.append(None)
+                continue
+            matches.append((left + best_location[0] + thickness, top + best_location[1] + thickness))
+
+        usable = [i for i, match in enumerate(matches) if match is not None]
+        if len(usable) < max(6, int(len(boxes) * self.BOX_SNAP_MIN_INLIER_FRACTION)):
+            return boxes
+
+        design = np.array([[1.0, boxes[i][0], boxes[i][1]] for i in usable])
+        coefficients = []
+        inliers = np.ones(len(usable), dtype=bool)
+        for axis in (0, 1):
+            offsets = np.array([matches[i][axis] - boxes[i][axis] for i in usable], dtype=float)
+            axis_inliers = np.ones(len(usable), dtype=bool)
+            coefficient = np.zeros(3)
+            for _ in range(5):
+                if axis_inliers.sum() < 3:
+                    return boxes
+                coefficient, *_ = np.linalg.lstsq(design[axis_inliers], offsets[axis_inliers], rcond=None)
+                residual = np.abs(design @ coefficient - offsets)
+                axis_inliers = residual <= max(2.0, 2.5 * float(np.median(residual[axis_inliers])))
+            coefficients.append(coefficient)
+            inliers &= residual <= self.BOX_SNAP_INLIER_PX
+        if inliers.sum() < max(6, int(len(boxes) * self.BOX_SNAP_MIN_INLIER_FRACTION)):
+            return boxes
+
+        snapped = []
+        for x, y, _, _ in boxes:
+            new_x = x + coefficients[0][0] + coefficients[0][1] * x + coefficients[0][2] * y
+            new_y = y + coefficients[1][0] + coefficients[1][1] * x + coefficients[1][2] * y
+            snapped.append((max(0, int(round(new_x))), max(0, int(round(new_y))), side, side))
+        return snapped
 
     @staticmethod
     def _adaptive_thresholds(start: float, floor: float, step: float) -> Iterator[float]:
