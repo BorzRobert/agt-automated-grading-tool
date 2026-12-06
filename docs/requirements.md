@@ -76,7 +76,8 @@
 
 ## 1. Maintenance & quality
 
-### REQ-01 – Resolve `npm install` warnings
+### REQ-01 – Resolve `npm install` warnings ✅ DONE
+**Status: DONE** – the only warning was `npm warn deprecated whatwg-encoding@3.1.1` (transitive via `jsdom` 26), plus 25 audit findings. Fixed by upgrading `jsdom` to ^31 and `vitest` to ^5.1 and running `npm audit fix`; `npm ci` is now silent and `npm audit` reports 0 vulnerabilities. Node was raised from 20 to 22 in `ci.yml`/`deploy-pages.yml` (required by jsdom 31 / vitest 5); docs updated.
 **Goal:** `npm install` (and `npm ci`) in `frontend/` completes without warnings.
 **Current state:** Warnings exist (reported by the owner) but have not been catalogued. Dependencies are in `frontend/package.json` (React 19, Vite 7, Vitest 3, ESLint 9, `eslint-plugin-react-hooks` ^5, etc.).
 **Requirements**
@@ -86,7 +87,8 @@
 - SHOULD align the Node version used in `deploy-pages.yml` (currently 20) with what the upgraded toolchain requires.
 **Acceptance:** clean `npm ci` output; lint/build/test green; GitHub Pages workflow still builds.
 
-### REQ-02 – Server dependency vulnerabilities
+### REQ-02 – Server dependency vulnerabilities ✅ DONE
+**Status: DONE** – `pip-audit` reported no known vulnerabilities on the latest versions; `server/requirements.txt` is now pinned (runtime only), `pytest` and `httpx2` moved to `server/requirements-dev.txt` (used by CI), `.github/dependabot.yml` (pip, npm, github-actions) and a scheduled `.github/workflows/audit.yml` added; `naming.yml` skips Dependabot PRs. `numpy` is pinned to 2.4.6 so the same pins resolve on Python 3.11 (Docker) and 3.12. Tests (142) pass; the Docker image itself was not built locally.
 **Goal:** No known-vulnerable Python dependencies on the server side, and ongoing detection.
 **Current state:** `server/requirements.txt` is unpinned (`fastapi`, `uvicorn[standard]`, `python-multipart`, `pydantic`, `opencv-python`, `numpy`, `Pillow`, `pandas`, `openpyxl`, `pytest`); the Docker image installs whatever is latest at build time. No Dependabot/CodeQL configuration exists in `.github/`.
 **Requirements**
@@ -219,7 +221,7 @@
 ## 4. Engineering process, docs and automation
 
 ### REQ-12 – CI pipeline running server and frontend tests ✅ DONE
-**Status: DONE** – implemented in `.github/workflows/ci.yml` (jobs `server`, `frontend` and the aggregate `ci` check); `deploy-pages.yml` now runs lint and tests before building; docs updated in `docs/development.md` and `docs/contributing.md`. `httpx2` was added to `server/requirements.txt` because Starlette ≥ 1.x's `TestClient` requires it (move it to `requirements-dev.txt` with REQ-02). **Remaining manual step:** mark `ci` and `naming / check` as required status checks in the branch protection settings of `main`.
+**Status: DONE** – implemented in `.github/workflows/ci.yml` (jobs `server`, `frontend` and the aggregate `ci` check); `deploy-pages.yml` now runs lint and tests before building; docs updated in `docs/development.md` and `docs/contributing.md`. `httpx2` was added to `server/requirements-dev.txt` because Starlette ≥ 1.x's `TestClient` requires it (moved to `requirements-dev.txt` by REQ-02). **Remaining manual step:** mark `ci` and `naming / check` as required status checks in the branch protection settings of `main`.
 **Goal:** Tests run automatically for every PR and for every change merged to `main`.
 **Current state:** No test workflow exists (only `deploy-pages.yml` and `naming.yml`). Backend tests: `cd server && pytest -v`. Frontend: `cd frontend && npm ci && npm run lint && npm run build && npm test`.
 **Requirements**

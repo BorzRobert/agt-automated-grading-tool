@@ -18,8 +18,13 @@ A FastAPI + OpenCV-based application for automatically grading multiple-answer q
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt       # runtime only (what the Docker image installs)
+pip install -r requirements-dev.txt   # runtime + pytest and test helpers
 ```
+
+Dependencies are pinned for reproducible builds. Dependabot proposes updates
+weekly and the `audit` workflow runs `pip-audit` / `npm audit` on a schedule;
+to check locally: `pip install pip-audit && pip-audit -r requirements-dev.txt`.
 
 ---
 

@@ -1,9 +1,9 @@
 # Installation
 
 ## Prerequisites
-- Python 3.8 or higher
-- Node.js 14 or higher
-- npm or yarn
+- Python 3.11 or higher
+- Node.js 22 (22.22.2 or newer) or higher
+- npm
 
 ## Backend Setup
 
@@ -11,7 +11,7 @@
 cd server
 python -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt  # runtime + test dependencies (use requirements.txt for runtime only)
 ```
 
 ## Frontend Setup

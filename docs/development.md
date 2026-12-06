@@ -27,13 +27,13 @@ Backend (Python 3.11, with the virtual environment active):
 
 ```bash
 cd server
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 pytest -v -m "not manual_dataset"
 ```
 
 The real-scan regression suite (`server/tests/test_real_scans.py`, 50 committed images with ground truth) runs as part of plain `pytest` and therefore in CI. The `manual_dataset` tests are opt-in (they need the `AGT_MANUAL_DATASET_DIR` environment variable) and are never run by CI.
 
-Frontend (Node 20):
+Frontend (Node 22):
 
 ```bash
 cd frontend

@@ -32,8 +32,8 @@ The `ci` workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) ru
 
 | Job | What it runs |
 | --- | --- |
-| `server` | Python 3.11, `pip install -r requirements.txt`, `pytest -v -m "not manual_dataset"` (test results are uploaded as an artifact when it fails) |
-| `frontend` | Node 20, `npm ci`, `npm run lint`, `npm run build` (type-check + build), `npm test` |
+| `server` | Python 3.11, `pip install -r requirements-dev.txt`, `pytest -v -m "not manual_dataset"` (test results are uploaded as an artifact when it fails) |
+| `frontend` | Node 22, `npm ci`, `npm run lint`, `npm run build` (type-check + build), `npm test` |
 | `ci` | Aggregates the two jobs above into a single status check |
 
 Run the same commands locally before pushing; see [Development](development.md#running-the-checks-locally). The workflow has no path filters, so the checks are always reported and never stay "pending".

@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest==9.2.0
+# Required by starlette.testclient (fastapi.testclient) used in tests
+httpx2==2.18.0
