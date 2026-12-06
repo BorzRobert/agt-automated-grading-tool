@@ -5,6 +5,7 @@ import {
   getGradeJobResult,
   startGradeJob,
 } from "../api";
+import { DropZone } from "./DropZone";
 
 const POLL_INTERVAL_MS = 1000;
 
@@ -79,24 +80,25 @@ export const UploadForm: React.FC = () => {
     <div className="upload-form">
       <h2>Automated Grading Tool</h2>
       <form onSubmit={handleSubmit}>
-        <div className="input-group">
-          <label>Exam Images (.jpg, .png)</label>
-          <input
-            type="file"
-            accept="image/*"
-            multiple
-            onChange={(e) => setListOfImages(Array.from(e.target.files || []))}
-          />
-        </div>
+        <DropZone
+          id="exam-images"
+          label="Exam Images (.jpg, .png)"
+          hint="Images only. You can add more files at any time."
+          accept="image/*"
+          multiple
+          showThumbnails
+          files={listOfImages}
+          onChange={setListOfImages}
+        />
 
-        <div className="input-group">
-          <label>Configuration (.json)</label>
-          <input
-            type="file"
-            accept="application/json"
-            onChange={(e) => setConfig(e.target.files?.[0] || null)}
-          />
-        </div>
+        <DropZone
+          id="config-file"
+          label="Configuration (.json)"
+          hint="One JSON file. Choosing or dropping another replaces it."
+          accept="application/json,.json"
+          files={config ? [config] : []}
+          onChange={(files) => setConfig(files[0] ?? null)}
+        />
 
         <div className="input-group">
           <label htmlFor="fill-threshold">Fill threshold</label>

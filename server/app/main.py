@@ -24,6 +24,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Title-Unsupported-Characters"],
 )
 
 @app.get("/health")
@@ -31,17 +32,24 @@ async def health_check():
     return {"status": "ok"}
 
 @app.get("/templates/{question_count}")
-async def get_template_endpoint(question_count: int, number_of_choices: int = 4, exam_title: str = "Exam Title"):
+async def get_template_endpoint(
+    question_count: int,
+    number_of_choices: int = 4,
+    exam_title: str = template_generator.DEFAULT_EXAM_TITLE,
+):
+    headers = {"Content-Disposition": f"attachment; filename=template_{question_count}.zip"}
     try:
+        exam_title = template_generator.sanitize_exam_title(exam_title)
         zip_bytes = template_generator.build_template_zip_bytes(question_count, number_of_choices, exam_title)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    return StreamingResponse(
-        BytesIO(zip_bytes),
-        media_type="application/zip",
-        headers={"Content-Disposition": f"attachment; filename=template_{question_count}.zip"},
-    )
+    unsupported = template_generator.unsupported_title_characters(exam_title)
+    if unsupported:
+        # Code points keep the header ASCII-safe; the UI turns them back into characters.
+        headers["X-Title-Unsupported-Characters"] = ",".join(f"{ord(ch):X}" for ch in unsupported)
+
+    return StreamingResponse(BytesIO(zip_bytes), media_type="application/zip", headers=headers)
 
 @app.post("/grade/")
 async def grade_endpoint(

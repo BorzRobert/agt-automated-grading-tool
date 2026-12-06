@@ -59,8 +59,9 @@ export const TutorialPage: React.FC = () => {
         <section className="tutorial-step">
           <h3>3. Upload the sheet and config</h3>
           <p>
-            On the main form, upload one or more exam images and the matching JSON configuration file
-            that tells the grader which questions and answer choices are expected.
+            On the main form, drag and drop (or tap to browse for) one or more exam images, adding more
+            at any time, and one matching JSON configuration file that tells the grader which questions
+            and answer choices are expected. Selected files can be removed individually or cleared.
           </p>
         </section>
 
@@ -76,7 +77,8 @@ export const TutorialPage: React.FC = () => {
           <h3>5. Generate or review a template</h3>
           <p>
             Use the <Link to="/template">blank template page</Link> to download an answer sheet matching
-            the grading tool’s expected layout. This helps ensure the scanned document matches the
+            the grading tool’s expected layout. You can optionally print the test or subject name
+            (up to 60 characters, any language the template font supports) in the sheet header. This helps ensure the scanned document matches the
             detector assumptions.
           </p>
         </section>

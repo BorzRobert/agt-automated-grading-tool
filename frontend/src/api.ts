@@ -43,13 +43,38 @@ export async function getGradeJobResult(jobId: string): Promise<Blob> {
   return response.data as Blob;
 }
 
-export async function getTemplate(questionCount: number, numberOfChoices = 4): Promise<Blob> {
+export interface TemplateDownload {
+  blob: Blob;
+  /** Title characters the template font cannot render (drawn as a placeholder glyph). */
+  unsupportedCharacters: string[];
+}
+
+export async function getTemplate(
+  questionCount: number,
+  numberOfChoices = 4,
+  examTitle?: string,
+): Promise<TemplateDownload> {
+  const params: Record<string, string | number> = { number_of_choices: numberOfChoices };
+  if (examTitle) {
+    params.exam_title = examTitle;
+  }
+
   const response = await axios.get(`${API_BASE}/templates/${questionCount}`, {
-    params: { number_of_choices: numberOfChoices },
+    params,
     responseType: "blob",
   });
-  return response.data as Blob;
+
+  const header = String(response.headers?.["x-title-unsupported-characters"] ?? "");
+  const unsupportedCharacters = header
+    .split(",")
+    .filter(Boolean)
+    .map((hex) => parseInt(hex, 16))
+    .filter((codePoint) => Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff)
+    .map((codePoint) => String.fromCodePoint(codePoint));
+
+  return { blob: response.data as Blob, unsupportedCharacters };
 }
+
 
 /** Extracts a user-friendly message from an error thrown by the calls above. */
 export async function extractErrorMessage(err: unknown): Promise<string> {

@@ -46,8 +46,8 @@
 
 ### 0.3 Frontend behaviour today
 
-- `UploadForm.tsx`: two plain `<input type="file">` controls (images: `accept="image/*" multiple`; config: single JSON), a numeric fill-threshold input (default 0.5, validated 0..1), submit → `startGradeJob` → poll `/progress` every 1 s → `getGradeJobResult` → automatic browser download of `grade_results.zip`. Failed images are reported in an error message. **The ZIP is only downloaded; nothing is kept in app state and nothing is displayed.**
-- `TemplateGenerator.tsx`: inputs for question count (5–30) and choices (2–6); labelled "experimental". `getTemplate()` in `api.ts` **does not send `exam_title`** even though the backend supports it, and the UI has no field for it.
+- `UploadForm.tsx`: two `DropZone` controls (images: `image/*`, multiple; config: single JSON), a numeric fill-threshold input (default 0.5, validated 0..1), submit → `startGradeJob` → poll `/progress` every 1 s → `getGradeJobResult` → automatic browser download of `grade_results.zip`. Failed images are reported in an error message. **The ZIP is only downloaded; nothing is kept in app state and nothing is displayed.**
+- `TemplateGenerator.tsx`: inputs for question count (5–30), choices (2–6) and an optional test/subject name (sent as `exam_title`); labelled "experimental".
 - Styling is in `src/App.css` / `src/index.css`; the layout is meant to be responsive (see commit "Fixed app layout scrolling on small screens").
 
 ### 0.4 Tests today
@@ -103,7 +103,8 @@
 
 ## 2. Frontend UX
 
-### REQ-03 – Better-looking, drag-and-drop upload areas
+### REQ-03 – Better-looking, drag-and-drop upload areas ✅ DONE
+**Status: DONE** – reusable `frontend/src/components/DropZone.tsx` (native HTML5 drag-and-drop, keyboard accessible, idle/drag-over/populated/error states, file list with remove/clear-all/de-duplication and thumbnails) used by `UploadForm.tsx` for the images (multiple) and config JSON (single, replaces) zones; tests in `App.test.tsx`.
 **Goal:** Replace the plain file inputs in `UploadForm.tsx` with polished drop zones.
 **Requirements**
 - Exam-images zone: MUST accept drag-and-drop **and** click-to-browse of **multiple** images (`image/*`), MUST allow adding more files incrementally, SHOULD list the selected files (name, size, optional thumbnail) with per-file remove and a "clear all" action, SHOULD de-duplicate identical files.
@@ -114,7 +115,8 @@
 - SHOULD be a reusable component (e.g. `components/DropZone.tsx` configured by `multiple`, `accept`) rather than duplicated markup; SHOULD avoid adding a heavy dependency unless justified (native HTML5 drag-and-drop is sufficient).
 **Acceptance:** Vitest tests cover multi-drop, single-drop replacement, removal, and rejection of invalid types.
 
-### REQ-04 – Optional test/subject name in the blank template generator
+### REQ-04 – Optional test/subject name in the blank template generator ✅ DONE
+**Status: DONE** – `TemplateGenerator.tsx` has an optional "Test / subject name" field (60-char limit with counter; sent as `exam_title` only when non-empty). The backend sanitises the title (`template_generator.sanitize_exam_title`: NFC, whitespace collapsed, control/bidi/zero-width characters stripped, empty/over-60 → HTTP 400), renders it with Pillow and the bundled DejaVu Sans (`server/app/assets/fonts/`, licence included), shrinks then ellipsizes it to fit the header, and reports characters missing from the font via the `X-Title-Unsupported-Characters` response header (code points in hex; exposed through CORS), which the UI shows as a warning. The file-name slug (MAY) was not implemented.
 **Goal:** The user can optionally provide the name of the test/subject, printed on the generated template.
 **Current state:** The backend **already supports it** (`exam_title` query parameter on `GET /templates/{question_count}` → `template_generator.*`, default `"Exam Title"`). The gap is the frontend: `TemplateGenerator.tsx` has no field and `api.ts#getTemplate` does not send the parameter.
 **Requirements**

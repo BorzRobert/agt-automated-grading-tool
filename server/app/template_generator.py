@@ -15,13 +15,27 @@ thresholds (`MINIMUM_LINE_GAP`, `LINE_MAX_THICKNESS`) regardless of
 PDF bytes, or a ready-to-download ZIP, all built in-memory.
 """
 import json
+import re
+import unicodedata
 import zipfile
+from functools import lru_cache
 from io import BytesIO
-from typing import Dict
+from pathlib import Path
+from typing import Dict, List
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
+
+DEFAULT_EXAM_TITLE = "Exam Title"
+MAX_TITLE_LENGTH = 60
+
+# DejaVu Sans (free licence, see LICENSE-DejaVu.txt) covers Latin, Greek and
+# Cyrillic incl. Romanian diacritics; `cv2.putText` can only draw ASCII.
+TITLE_FONT_PATH = Path(__file__).parent / "assets" / "fonts" / "DejaVuSans.ttf"
+TITLE_FONT_MAX_PX = 56
+TITLE_FONT_MIN_PX = 28
+TITLE_ELLIPSIS = "\u2026"
 
 MIN_QUESTIONS = 5
 MAX_QUESTIONS = 30
@@ -41,6 +55,7 @@ PAGE_HEIGHT_IN = 11.0
 MARGIN_TOP_IN = 0.4
 HEADER_TEXT_HEIGHT_IN = 0.6
 HEADER_LEFT_MARGIN_IN = 4.75
+HEADER_RIGHT_MARGIN_IN = 0.4
 GAP_BEFORE_SEPARATOR_IN = 0.15
 SEPARATOR_THICKNESS_IN = 0.02
 GAP_AFTER_SEPARATOR_IN = 0.15
@@ -87,13 +102,82 @@ def _validate(question_count: int, number_of_choices: int) -> None:
         )
 
 
+def sanitize_exam_title(title: str) -> str:
+    """Normalise untrusted title text; raises `ValueError` if unusable.
+
+    NFC-normalises, turns whitespace into single spaces and drops control,
+    bidi/zero-width/format characters and unpaired surrogates.
+    """
+    text = unicodedata.normalize("NFC", title)
+    text = "".join(" " if ch.isspace() else ch for ch in text)
+    text = "".join(ch for ch in text if unicodedata.category(ch) not in ("Cc", "Cf", "Cs"))
+    text = re.sub(r" {2,}", " ", text).strip()
+
+    if not text:
+        raise ValueError("The test/subject name is empty after removing unsupported characters.")
+    if len(text) > MAX_TITLE_LENGTH:
+        raise ValueError(f"The test/subject name must be at most {MAX_TITLE_LENGTH} characters long.")
+    return text
+
+
+@lru_cache(maxsize=None)
+def _title_font(size: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(str(TITLE_FONT_PATH), size)
+
+
+def _missing_glyph_bytes() -> bytes:
+    # U+0378 is permanently unassigned, so it always renders the font's .notdef glyph.
+    return bytes(_title_font(TITLE_FONT_MAX_PX).getmask("\u0378"))
+
+
+def unsupported_title_characters(title: str) -> List[str]:
+    """Characters of `title` the bundled font renders as a replacement glyph (deduplicated)."""
+    font = _title_font(TITLE_FONT_MAX_PX)
+    notdef = _missing_glyph_bytes()
+    missing: List[str] = []
+    for ch in title:
+        if ch.isspace() or ch in missing:
+            continue
+        if bytes(font.getmask(ch)) == notdef:
+            missing.append(ch)
+    return missing
+
+
+def _fit_title(title: str, max_width: int) -> ImageFont.FreeTypeFont:
+    """Largest font (down to the minimum size) in which `title` fits `max_width`."""
+    for size in range(TITLE_FONT_MAX_PX, TITLE_FONT_MIN_PX - 1, -2):
+        font = _title_font(size)
+        if font.getlength(title) <= max_width:
+            return font
+    return _title_font(TITLE_FONT_MIN_PX)
+
+
+def _ellipsize(title: str, font: ImageFont.FreeTypeFont, max_width: int) -> str:
+    if font.getlength(title) <= max_width:
+        return title
+    while title and font.getlength(title + TITLE_ELLIPSIS) > max_width:
+        title = title[:-1]
+    return title.rstrip() + TITLE_ELLIPSIS
+
+
+def _draw_title(image: np.ndarray, title: str, x: int, baseline_y: int, max_width: int) -> None:
+    font = _fit_title(title, max_width)
+    text = _ellipsize(title, font, max_width)
+
+    band_top = max(0, baseline_y - font.size * 2)
+    band = Image.fromarray(image[band_top:baseline_y + font.size, x:x + max_width])
+    ImageDraw.Draw(band).text((0, baseline_y - band_top), text, font=font, fill=(0, 0, 0), anchor="ls")
+    image[band_top:baseline_y + font.size, x:x + max_width] = np.asarray(band)
+
+
 def generate_template_image(
     question_count: int,
     number_of_choices: int = 4,
-    exam_title: str = "Exam Title",
+    exam_title: str = DEFAULT_EXAM_TITLE,
 ) -> np.ndarray:
     """Render a blank answer sheet as a BGR raster image."""
     _validate(question_count, number_of_choices)
+    exam_title = sanitize_exam_title(exam_title)
 
     font = cv2.FONT_HERSHEY_SIMPLEX
     page_width = _px(PAGE_WIDTH_IN)
@@ -111,11 +195,12 @@ def generate_template_image(
 
     # Header labels sit to the right of the page center.
     header_left_x = _px(HEADER_LEFT_MARGIN_IN)
-    header_lines = ["Name:", exam_title]
-    line_height = _px(HEADER_TEXT_HEIGHT_IN) // len(header_lines)
-    for i, text in enumerate(header_lines):
-        y = _px(MARGIN_TOP_IN) + (i + 1) * line_height
-        cv2.putText(image, text, (header_left_x, y), font, 0.8, (0, 0, 0), 2, cv2.LINE_AA)
+    header_max_width = page_width - header_left_x - _px(HEADER_RIGHT_MARGIN_IN)
+    line_height = _px(HEADER_TEXT_HEIGHT_IN) // 2
+    name_y = _px(MARGIN_TOP_IN) + line_height
+    title_y = _px(MARGIN_TOP_IN) + 2 * line_height
+    cv2.putText(image, "Name:", (header_left_x, name_y), font, 0.8, (0, 0, 0), 2, cv2.LINE_AA)
+    _draw_title(image, exam_title, header_left_x, title_y, header_max_width)
 
     # Full-width title/answers separator line.
     separator_y = _px(MARGIN_TOP_IN + HEADER_TEXT_HEIGHT_IN + GAP_BEFORE_SEPARATOR_IN)
@@ -184,7 +269,7 @@ def generate_template_image(
 def generate_template_pdf_bytes(
     question_count: int,
     number_of_choices: int = 4,
-    exam_title: str = "Exam Title",
+    exam_title: str = DEFAULT_EXAM_TITLE,
 ) -> bytes:
     """Render the template and encode it as a print-ready, A4/Letter-scaled PDF."""
     image = generate_template_image(question_count, number_of_choices, exam_title)
@@ -204,7 +289,7 @@ def generate_blank_config(question_count: int) -> Dict:
 def build_template_zip_bytes(
     question_count: int,
     number_of_choices: int = 4,
-    exam_title: str = "Exam Title",
+    exam_title: str = DEFAULT_EXAM_TITLE,
 ) -> bytes:
     """Build an in-memory ZIP containing the generated PDF plus a blank config skeleton."""
     pdf_bytes = generate_template_pdf_bytes(question_count, number_of_choices, exam_title)
