@@ -5,7 +5,7 @@ python-multipart==0.0.34
 pydantic==2.14.4
 opencv-python==5.1.0.95
 # 2.4.x is the newest release available on both Python 3.11 (Docker) and 3.12+
-numpy==2.4.6
+numpy==2.5.5
 Pillow==13.0.0
 pandas==3.1.2
 openpyxl==3.1.5
