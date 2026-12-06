@@ -1,10 +1,12 @@
 import React, { useState } from "react";
+import { Link } from "react-router-dom";
 import {
   extractErrorMessage,
   getGradeJobProgress,
   getGradeJobResult,
   startGradeJob,
 } from "../api";
+import { useResults } from "../results/ResultsContext";
 import { DropZone } from "./DropZone";
 
 const POLL_INTERVAL_MS = 1000;
@@ -27,10 +29,15 @@ export const UploadForm: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ processed: number; total: number } | null>(null);
+  const [viewerReady, setViewerReady] = useState(false);
+  const [viewerNote, setViewerNote] = useState<string | null>(null);
+  const { setResultsFromZip } = useResults();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setViewerReady(false);
+    setViewerNote(null);
 
     if (listOfImages.length === 0 || !config) {
       setError("Please upload both the exam images and the configuration JSON.");
@@ -62,6 +69,17 @@ export const UploadForm: React.FC = () => {
 
       const resultBlob = await getGradeJobResult(jobId);
       downloadFile(resultBlob);
+
+      try {
+        await setResultsFromZip(resultBlob);
+        setViewerReady(true);
+      } catch (viewerError) {
+        setViewerNote(
+          viewerError instanceof Error
+            ? viewerError.message
+            : "The results viewer could not open this batch. The downloaded ZIP is still complete.",
+        );
+      }
 
       if (job.failed_images.length > 0) {
         setError(
@@ -130,6 +148,12 @@ export const UploadForm: React.FC = () => {
       )}
 
       {error && <p className="error">{error}</p>}
+      {viewerNote && <p className="warning">{viewerNote}</p>}
+      {viewerReady && (
+        <p className="success" role="status">
+          Grading finished and the ZIP was downloaded. <Link to="/results">View the results</Link>
+        </p>
+      )}
     </div>
   );
 };

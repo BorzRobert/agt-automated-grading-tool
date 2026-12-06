@@ -100,7 +100,14 @@ export const TutorialPage: React.FC = () => {
 ├── debug_results/
 │   ├── sheet_001_detected.png
 │   └── sheet_002_detected.png
-├── Grades.xlsx`}</pre>
+├── Grades.xlsx
+└── results.json`}</pre>
+          <p>
+            Once grading finishes, a <strong>Results</strong> tab appears in the top menu. It lets you browse every
+            candidate, see which answers were correct, the fill percentage of each option and the debug image,
+            without opening the ZIP. The latest results are kept in this browser until you press
+            &quot;Clear results&quot; or grade another batch, so the tab can also be opened in a new browser tab.
+          </p>
         </section>
       </div>
 

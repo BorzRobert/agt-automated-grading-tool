@@ -4,6 +4,7 @@ import os
 import uuid
 import zipfile
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from io import BytesIO
 from typing import Dict, List, Optional, Tuple
 
@@ -12,8 +13,11 @@ from fastapi import UploadFile, HTTPException
 
 from app.config_loader import load_config_from_json_bytes
 from app.grader import Grader
+from app.models import GradeResult
 
 grader = Grader(debug=True)
+
+RESULTS_SCHEMA_VERSION = 1
 
 
 @dataclass
@@ -77,7 +81,9 @@ async def _run_grading_job(
     job.status = "running"
 
     list_of_results = []
+    graded: List[Tuple[str, GradeResult]] = []
     failed_images: List[str] = []
+    failed_details: List[dict] = []
     for filename, image_bytes in images_data:
         try:
             result = await asyncio.to_thread(
@@ -89,9 +95,11 @@ async def _run_grading_job(
             )
             list_of_results.append(
                 {"Candidate": filename, "Grade": result.score_percent, "Extended result": json.dumps(result.model_dump())})
+            graded.append((filename, result))
         except Exception as e:
             print(f"[DEBUG]Error encountered for image={filename}: {e}")
             failed_images.append(f"{filename} ({e})")
+            failed_details.append({"filename": filename, "reason": str(e)})
         finally:
             job.processed += 1
 
@@ -108,7 +116,14 @@ async def _run_grading_job(
         return
 
     try:
-        zip_bytes = build_zip_bytes(list_of_results, "./debug_results")
+        results_payload = build_results_payload(
+            graded,
+            failed_details,
+            correct_answers,
+            fill_threshold,
+            "./debug_results",
+        )
+        zip_bytes = build_zip_bytes(list_of_results, "./debug_results", results_payload)
         clear_files_from_directory("./debug_results")
     except Exception as e:
         print(f"[DEBUG]Failed to build the results archive: {e}")
@@ -133,7 +148,57 @@ def clear_files_from_directory(folder_path: str):
         except Exception as e:
             print(f"[DEBUG]Failed to delete {item_path}. Reason: {e}")
 
-def build_zip_bytes(list_of_results: list[dict], debug_results_directory: str) -> bytes:
+def _normalise_answer(answer) -> List[str]:
+    return sorted([answer] if isinstance(answer, str) else answer)
+
+
+def build_results_payload(
+    graded: List[Tuple[str, GradeResult]],
+    failed_details: List[dict],
+    correct_answers: Dict[int, object],
+    fill_threshold: float,
+    debug_results_directory: str,
+) -> dict:
+    """Machine-readable description of a batch (`results.json`), consumed by the results viewer.
+
+    New top-level fields may be added without bumping `schema_version`; it only changes on breaking changes."""
+    candidates = []
+    for filename, result in graded:
+        debug_path = os.path.join(debug_results_directory, filename)
+        per_question = []
+        for question in result.per_question:
+            answer = correct_answers.get(question.question)
+            per_question.append({
+                "question": question.question,
+                "selected": list(question.selected),
+                "is_correct": question.is_correct,
+                "correct_answers": _normalise_answer(answer) if answer is not None else None,
+                "confidences": dict(question.confidences),
+            })
+        candidates.append({
+            "candidate": filename,
+            "grade": result.score_percent,
+            "correct_count": result.correct_count,
+            "total_questions": result.total_questions,
+            "per_question": per_question,
+            "debug_image": f"debug_results/{filename}" if os.path.isfile(debug_path) else None,
+        })
+
+    return {
+        "schema_version": RESULTS_SCHEMA_VERSION,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "fill_threshold": fill_threshold,
+        "answer_key": {str(q): _normalise_answer(a) for q, a in sorted(correct_answers.items())},
+        "candidates": candidates,
+        "failed_images": failed_details,
+    }
+
+
+def build_zip_bytes(
+    list_of_results: list[dict],
+    debug_results_directory: str,
+    results_payload: Optional[dict] = None,
+) -> bytes:
     df = pd.DataFrame(list_of_results)
     df_sorted_by_grade = df.sort_values(by=["Grade"], ascending=False)
 
@@ -147,6 +212,9 @@ def build_zip_bytes(list_of_results: list[dict], debug_results_directory: str) -
 
         # Add Excel file
         zipf.writestr("Grades.xlsx", excel_bytes.getvalue())
+
+        if results_payload is not None:
+            zipf.writestr("results.json", json.dumps(results_payload, ensure_ascii=False))
 
         # Add all images
         if os.path.isdir(debug_results_directory):

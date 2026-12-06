@@ -9,6 +9,7 @@ A FastAPI + OpenCV-based application for automatically grading multiple-answer q
 ✅ Detects filled answer boxes  
 ✅ Supports multiple correct answers per question  
 ✅ Returns detailed JSON results with confidences and correctness  
+✅ Result ZIP includes a versioned `results.json` (`schema_version: 1`: batch metadata, answer key, per-candidate/per-question selections, correct answers, per-option confidences, debug image path, failed images) used by the frontend results viewer; new fields are added without bumping the version, breaking changes bump it  
 ✅ Modular and easy to extend  
 
 ---

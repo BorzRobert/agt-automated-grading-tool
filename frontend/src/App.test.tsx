@@ -32,6 +32,24 @@ describe('App routing', () => {
     expect(screen.getByRole('heading', { name: /automated grading tool/i })).toBeInTheDocument();
   });
 
+  it('toggles the compact menu and closes it after choosing a page', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    const toggle = screen.getByRole('button', { name: /menu/i });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(screen.getByRole('link', { name: /how to use/i }));
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('prefills the fill threshold with 0.5', () => {
     render(
       <MemoryRouter>
