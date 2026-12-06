@@ -8,3 +8,5 @@ Pillow
 pandas
 openpyxl
 pytest
+# Required by starlette.testclient (fastapi.testclient) used in tests
+httpx2
