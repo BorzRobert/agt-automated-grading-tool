@@ -69,6 +69,18 @@ export const UploadForm: React.FC = () => {
   const [viewerNote, setViewerNote] = useState<string | null>(null);
   const { setResultsFromZip } = useResults();
 
+  const ready = listOfImages.length > 0 && config !== null;
+  let readinessHint: string;
+  if (ready) {
+    readinessHint = `Ready to grade ${listOfImages.length} ${listOfImages.length === 1 ? "image" : "images"} with ${config.name}.`;
+  } else if (listOfImages.length === 0 && !config) {
+    readinessHint = "Add exam images and a configuration file to continue.";
+  } else if (listOfImages.length === 0) {
+    readinessHint = "Add at least one exam image to continue.";
+  } else {
+    readinessHint = "Add a configuration (.json) file to continue.";
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -257,29 +269,40 @@ export const UploadForm: React.FC = () => {
           )}
         </div>
 
-        <button type="submit" disabled={loading}>
-          {loading ? "Grading..." : "Grade Exam"}
-        </button>
-      </form>
+        <div className="action-bar">
+          {(loading || error || viewerNote || viewerReady) && (
+            <div className="action-messages">
+              {loading && (
+                <div className="progress-indicator" role="status" aria-live="polite">
+                  <span className="spinner" aria-hidden="true" />
+                  <span>
+                    {progress && progress.total > 0
+                      ? `Processing images... (${progress.processed} of ${progress.total})`
+                      : "Starting up..."}
+                  </span>
+                </div>
+              )}
+              {error && <p className="error">{error}</p>}
+              {viewerNote && <p className="warning">{viewerNote}</p>}
+              {viewerReady && (
+                <p className="success" role="status">
+                  Grading finished and the ZIP was downloaded. <Link to="/results">View the results</Link>
+                </p>
+              )}
+            </div>
+          )}
 
-      {loading && (
-        <div className="progress-indicator" role="status" aria-live="polite">
-          <span className="spinner" aria-hidden="true" />
-          <span>
-            {progress && progress.total > 0
-              ? `Processing images... (${progress.processed} of ${progress.total})`
-              : "Starting up..."}
-          </span>
+          {!loading && (
+            <p id="grade-hint" className={ready ? "action-hint ready" : "action-hint"}>
+              {readinessHint}
+            </p>
+          )}
+
+          <button type="submit" disabled={loading || !ready} aria-describedby="grade-hint">
+            {loading ? "Grading..." : "Grade Exam"}
+          </button>
         </div>
-      )}
-
-      {error && <p className="error">{error}</p>}
-      {viewerNote && <p className="warning">{viewerNote}</p>}
-      {viewerReady && (
-        <p className="success" role="status">
-          Grading finished and the ZIP was downloaded. <Link to="/results">View the results</Link>
-        </p>
-      )}
+      </form>
     </div>
   );
 };

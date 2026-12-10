@@ -159,12 +159,20 @@ describe('Upload drop zones', () => {
     expect(click).toHaveBeenCalledTimes(2);
   });
 
-  it('still asks for both inputs on submit', async () => {
-    const user = userEvent.setup();
-    renderForm();
+  it('keeps Grade Exam disabled and explains what is missing until both inputs are added', () => {
+    const { imagesZone, configZone } = renderForm();
+    const button = screen.getByRole('button', { name: /grade exam/i });
 
-    await user.click(screen.getByRole('button', { name: /grade exam/i }));
-    expect(screen.getByText(/upload both the exam images and the configuration json/i)).toBeInTheDocument();
+    expect(button).toBeDisabled();
+    expect(screen.getByText(/add exam images and a configuration file/i)).toBeInTheDocument();
+
+    dropFiles(imagesZone, [makeFile('a.png', 'image/png')]);
+    expect(button).toBeDisabled();
+    expect(screen.getByText(/add a configuration \(\.json\) file to continue/i)).toBeInTheDocument();
+
+    dropFiles(configZone, [makeFile('c.json', 'application/json')]);
+    expect(button).toBeEnabled();
+    expect(screen.getByText('Ready to grade 1 image with c.json.')).toBeInTheDocument();
   });
 });
 

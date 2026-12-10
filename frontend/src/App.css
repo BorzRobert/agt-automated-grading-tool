@@ -108,6 +108,46 @@
   gap: 1rem;
 }
 
+.action-bar {
+  position: sticky;
+  bottom: 0.75rem;
+  z-index: 5;
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid #dbe3f0;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 -6px 20px rgba(15, 23, 42, 0.1);
+  text-align: left;
+}
+
+.action-bar .action-messages {
+  display: grid;
+  gap: 0.35rem;
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.action-bar .action-messages > * {
+  margin: 0;
+}
+
+.action-bar button {
+  margin-top: 0;
+}
+
+.action-hint {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #64748b;
+}
+
+.action-hint.ready {
+  color: #166534;
+}
+
 .input-group {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
