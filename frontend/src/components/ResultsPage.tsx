@@ -1,15 +1,16 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useResults } from "../results/ResultsContext";
-import { readDebugImage, type CandidateResult, type QuestionResult } from "../results/resultsData";
+import { readDebugImage, type CandidateResult, type QuestionResult, type ScoringPolicy } from "../results/resultsData";
 
 type SortKey = "grade-desc" | "grade-asc" | "name";
 type FilterKey = "all" | "incorrect" | "unanswered";
 
-type QuestionStatus = "correct" | "incorrect" | "unanswered" | "no-key";
+type QuestionStatus = "correct" | "partial" | "incorrect" | "unanswered" | "no-key";
 
 const STATUS_LABEL: Record<QuestionStatus, string> = {
   correct: "Correct",
+  partial: "Partially correct",
   incorrect: "Incorrect",
   unanswered: "Unanswered",
   "no-key": "No answer key",
@@ -27,18 +28,25 @@ const IMAGE_TYPES: Record<string, string> = {
 
 const formatPercent = (value: number) => `${Number.isInteger(value) ? value : value.toFixed(1)}%`;
 const formatFill = (confidence: number) => `${Math.round(confidence * 100)}%`;
+const formatPoints = (value: number) => `${Math.round(value * 100) / 100}`;
+
+/** Points are only worth showing when they carry more information than the correct/total count. */
+const usesCustomPoints = (scoring: ScoringPolicy | null) =>
+  scoring !== null &&
+  (scoring.mode === "partial" || scoring.pointsPerQuestion !== 1 || Object.keys(scoring.points).length > 0);
 
 const questionStatus = (question: QuestionResult): QuestionStatus => {
   if (question.isCorrect === null) return "no-key";
   if (question.selected.length === 0) return "unanswered";
-  return question.isCorrect ? "correct" : "incorrect";
+  if (question.isCorrect) return "correct";
+  return (question.awardedPoints ?? 0) > 0 ? "partial" : "incorrect";
 };
 
 const countStatus = (candidate: CandidateResult, status: QuestionStatus) =>
   candidate.perQuestion.filter((question) => questionStatus(question) === status).length;
 
 const matchesFilter = (candidate: CandidateResult, filter: FilterKey) => {
-  if (filter === "incorrect") return countStatus(candidate, "incorrect") > 0;
+  if (filter === "incorrect") return countStatus(candidate, "incorrect") + countStatus(candidate, "partial") > 0;
   if (filter === "unanswered") return countStatus(candidate, "unanswered") > 0;
   return true;
 };
@@ -109,7 +117,7 @@ const DebugImageDialog: React.FC<{ title: string; zipBytes: Uint8Array; path: st
   );
 };
 
-const QuestionRow: React.FC<{ question: QuestionResult }> = ({ question }) => {
+const QuestionRow: React.FC<{ question: QuestionResult; showPoints: boolean }> = ({ question, showPoints }) => {
   const status = questionStatus(question);
   const letters = Object.keys(question.confidences).sort();
 
@@ -118,6 +126,11 @@ const QuestionRow: React.FC<{ question: QuestionResult }> = ({ question }) => {
       <div className="results-question-head">
         <span className="results-question-number">Q{question.question}</span>
         <span className={`results-badge status-${status}`}>{STATUS_LABEL[status]}</span>
+        {showPoints && question.awardedPoints !== null && question.maxPoints !== null && (
+          <span className="results-question-points">
+            {formatPoints(question.awardedPoints)} / {formatPoints(question.maxPoints)} pts
+          </span>
+        )}
         <span className="results-question-answers">
           Selected: {question.selected.length > 0 ? question.selected.join(", ") : "none"}
           {question.correctAnswers && <> · Correct: {question.correctAnswers.join(", ")}</>}
@@ -142,12 +155,15 @@ const QuestionRow: React.FC<{ question: QuestionResult }> = ({ question }) => {
   );
 };
 
-const CandidateCard: React.FC<{ candidate: CandidateResult; onShowDebug: (candidate: CandidateResult) => void }> = ({
-  candidate,
-  onShowDebug,
-}) => {
+const CandidateCard: React.FC<{
+  candidate: CandidateResult;
+  showPoints: boolean;
+  onShowDebug: (candidate: CandidateResult) => void;
+}> = ({ candidate, showPoints, onShowDebug }) => {
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
+  const partialCount = countStatus(candidate, "partial");
+  const hasPoints = showPoints && candidate.awardedPoints !== null && candidate.maxPoints !== null;
 
   return (
     <li className="results-candidate">
@@ -163,7 +179,11 @@ const CandidateCard: React.FC<{ candidate: CandidateResult; onShowDebug: (candid
           {formatPercent(candidate.grade)}
           <small>
             {" "}
-            ({candidate.correctCount}/{candidate.totalQuestions})
+            (
+            {hasPoints
+              ? `${formatPoints(candidate.awardedPoints ?? 0)}/${formatPoints(candidate.maxPoints ?? 0)} pts`
+              : `${candidate.correctCount}/${candidate.totalQuestions}`}
+            )
           </small>
         </span>
       </button>
@@ -172,8 +192,9 @@ const CandidateCard: React.FC<{ candidate: CandidateResult; onShowDebug: (candid
         <div id={panelId} className="results-candidate-body">
           <div className="results-candidate-actions">
             <span>
-              {countStatus(candidate, "correct")} correct · {countStatus(candidate, "incorrect")} incorrect ·{" "}
-              {countStatus(candidate, "unanswered")} unanswered
+              {countStatus(candidate, "correct")} correct ·{" "}
+              {partialCount > 0 && <>{partialCount} partially correct · </>}
+              {countStatus(candidate, "incorrect")} incorrect · {countStatus(candidate, "unanswered")} unanswered
             </span>
             {candidate.debugImage && (
               <button type="button" className="results-button" onClick={() => onShowDebug(candidate)}>
@@ -183,7 +204,7 @@ const CandidateCard: React.FC<{ candidate: CandidateResult; onShowDebug: (candid
           </div>
           <ul className="results-questions">
             {candidate.perQuestion.map((question) => (
-              <QuestionRow key={question.question} question={question} />
+              <QuestionRow key={question.question} question={question} showPoints={showPoints} />
             ))}
           </ul>
         </div>
@@ -220,6 +241,7 @@ export const ResultsPage: React.FC = () => {
   }
 
   const { batch, zipBytes } = results;
+  const showPoints = usesCustomPoints(batch.scoring);
   const grades = batch.candidates.map((candidate) => candidate.grade);
   const average = grades.length ? grades.reduce((sum, grade) => sum + grade, 0) / grades.length : 0;
 
@@ -261,6 +283,18 @@ export const ResultsPage: React.FC = () => {
             <dt>Fill threshold</dt>
             <dd>{batch.fillThreshold}</dd>
           </div>
+        )}
+        {batch.scoring?.mode === "partial" && (
+          <>
+            <div>
+              <dt>Scoring</dt>
+              <dd>Partial</dd>
+            </div>
+            <div>
+              <dt>Wrong penalty</dt>
+              <dd>{batch.scoring.wrongPenalty}</dd>
+            </div>
+          </>
         )}
       </dl>
       {batch.generatedAt && !Number.isNaN(Date.parse(batch.generatedAt)) && (
@@ -308,7 +342,12 @@ export const ResultsPage: React.FC = () => {
       </p>
       <ul className="results-candidates">
         {visible.map((candidate) => (
-          <CandidateCard key={candidate.id} candidate={candidate} onShowDebug={setDebugCandidate} />
+          <CandidateCard
+            key={candidate.id}
+            candidate={candidate}
+            showPoints={showPoints}
+            onShowDebug={setDebugCandidate}
+          />
         ))}
       </ul>
 

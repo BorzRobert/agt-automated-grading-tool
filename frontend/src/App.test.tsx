@@ -168,6 +168,80 @@ describe('Upload drop zones', () => {
   });
 });
 
+describe('Upload scoring options', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const submitWithFiles = async (user: ReturnType<typeof userEvent.setup>) => {
+    dropFiles(screen.getByRole('button', { name: /exam images/i }), [makeFile('a.png', 'image/png')]);
+    dropFiles(screen.getByRole('button', { name: /configuration/i }), [makeFile('c.json', 'application/json')]);
+    await user.click(screen.getByRole('button', { name: /grade exam/i }));
+  };
+
+  const renderForm = () =>
+    render(
+      <MemoryRouter>
+        <UploadForm />
+      </MemoryRouter>,
+    );
+
+  it('sends no scoring fields when nothing was changed', async () => {
+    const spy = vi.spyOn(api, 'startGradeJob').mockRejectedValue(new Error('stop'));
+    const user = userEvent.setup();
+    renderForm();
+
+    await submitWithFiles(user);
+    expect(spy).toHaveBeenCalledWith(expect.any(Array), expect.any(File), 0.5, {});
+  });
+
+  it('hides the partial-points options until the checkbox is ticked', async () => {
+    const user = userEvent.setup();
+    renderForm();
+
+    const checkbox = screen.getByRole('checkbox', { name: /award partial points/i });
+    expect(checkbox).not.toBeChecked();
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/points per question/i)).not.toBeInTheDocument();
+
+    await user.click(checkbox);
+    expect(screen.getByRole('radio', { name: /strict/i })).toBeChecked();
+    expect(screen.getByLabelText(/points per question/i)).toHaveValue(1);
+
+    await user.click(checkbox);
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  });
+
+  it('sends the partial scoring options once the checkbox is ticked', async () => {
+    const spy = vi.spyOn(api, 'startGradeJob').mockRejectedValue(new Error('stop'));
+    const user = userEvent.setup();
+    renderForm();
+
+    await user.click(screen.getByRole('checkbox', { name: /award partial points/i }));
+    await user.click(screen.getByRole('radio', { name: /lenient/i }));
+    await user.clear(screen.getByLabelText(/points per question/i));
+    await user.type(screen.getByLabelText(/points per question/i), '2');
+    await submitWithFiles(user);
+
+    expect(spy).toHaveBeenCalledWith(expect.any(Array), expect.any(File), 0.5, {
+      mode: 'partial',
+      wrongPenalty: 0.5,
+      pointsPerQuestion: 2,
+    });
+  });
+
+  it('asks for a value when the custom penalty is left empty', async () => {
+    const spy = vi.spyOn(api, 'startGradeJob');
+    const user = userEvent.setup();
+    renderForm();
+
+    await user.click(screen.getByRole('checkbox', { name: /award partial points/i }));
+    await user.click(screen.getByRole('radio', { name: /custom/i }));
+    await submitWithFiles(user);
+
+    expect(screen.getByText(/enter a wrong-answer penalty between 0 and 1/i)).toBeInTheDocument();
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
+
 describe('Template generator exam title', () => {
   afterEach(() => vi.restoreAllMocks());
 

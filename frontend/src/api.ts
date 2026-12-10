@@ -10,10 +10,17 @@ export interface GradeJobProgress {
   failed_images: string[];
 }
 
+export interface ScoringOptions {
+  mode?: "all_or_nothing" | "partial";
+  wrongPenalty?: number;
+  pointsPerQuestion?: number;
+}
+
 export async function startGradeJob(
   listOfImages: File[],
   config: File,
   fillThreshold = 0.5,
+  scoring: ScoringOptions = {},
 ): Promise<string> {
   const formData = new FormData();
 
@@ -23,6 +30,12 @@ export async function startGradeJob(
 
   formData.append("config_json", config);
   formData.append("fill_threshold", String(fillThreshold));
+  // Only options the user changed are sent, so the configuration file stays in charge otherwise.
+  if (scoring.mode !== undefined) formData.append("scoring_mode", scoring.mode);
+  if (scoring.wrongPenalty !== undefined) formData.append("wrong_penalty", String(scoring.wrongPenalty));
+  if (scoring.pointsPerQuestion !== undefined) {
+    formData.append("points_per_question", String(scoring.pointsPerQuestion));
+  }
 
   const response = await axios.post(`${API_BASE}/grade/`, formData, {
     headers: { "Content-Type": "multipart/form-data" },

@@ -8,6 +8,9 @@ export interface QuestionResult {
   question: number;
   selected: string[];
   isCorrect: boolean | null;
+  /** Absent in batches created before partial points existed. */
+  awardedPoints: number | null;
+  maxPoints: number | null;
   correctAnswers: string[] | null;
   confidences: Record<string, number>;
 }
@@ -19,6 +22,8 @@ export interface CandidateResult {
   grade: number;
   correctCount: number;
   totalQuestions: number;
+  awardedPoints: number | null;
+  maxPoints: number | null;
   perQuestion: QuestionResult[];
   debugImage: string | null;
 }
@@ -28,10 +33,18 @@ export interface FailedImage {
   reason: string;
 }
 
+export interface ScoringPolicy {
+  mode: "all_or_nothing" | "partial";
+  wrongPenalty: number;
+  pointsPerQuestion: number;
+  points: Record<string, number>;
+}
+
 export interface BatchResults {
   schemaVersion: number;
   generatedAt: string | null;
   fillThreshold: number | null;
+  scoring: ScoringPolicy | null;
   answerKey: Record<string, string[]>;
   candidates: CandidateResult[];
   failedImages: FailedImage[];
@@ -67,6 +80,24 @@ export const isSafeDebugPath = (path: string): boolean =>
   !path.includes("\0") &&
   !path.split("/").some((part) => part === ".." || part === ".");
 
+const optionalNumber = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+const parseScoring = (value: unknown): ScoringPolicy | null => {
+  if (value == null) return null;
+  const item = asObject(value, "scoring");
+  const points: Record<string, number> = {};
+  for (const [question, amount] of Object.entries(asObject(item.points ?? {}, "scoring points"))) {
+    points[question] = asNumber(amount, "scoring points");
+  }
+  return {
+    mode: item.mode === "partial" ? "partial" : "all_or_nothing",
+    wrongPenalty: optionalNumber(item.wrong_penalty) ?? 1,
+    pointsPerQuestion: optionalNumber(item.points_per_question) ?? 1,
+    points,
+  };
+};
+
 const parseQuestion = (raw: unknown): QuestionResult => {
   const item = asObject(raw, "question");
   const confidences: Record<string, number> = {};
@@ -77,6 +108,8 @@ const parseQuestion = (raw: unknown): QuestionResult => {
     question: asNumber(item.question, "question number"),
     selected: asLetters(item.selected ?? [], "selected answers"),
     isCorrect: typeof item.is_correct === "boolean" ? item.is_correct : null,
+    awardedPoints: optionalNumber(item.awarded_points),
+    maxPoints: optionalNumber(item.max_points),
     correctAnswers: item.correct_answers == null ? null : asLetters(item.correct_answers, "correct answers"),
     confidences,
   };
@@ -91,6 +124,8 @@ const parseCandidate = (raw: unknown, id: number): CandidateResult => {
     grade: asNumber(item.grade, "grade"),
     correctCount: asNumber(item.correct_count, "correct count"),
     totalQuestions: asNumber(item.total_questions, "question count"),
+    awardedPoints: optionalNumber(item.awarded_points),
+    maxPoints: optionalNumber(item.max_points),
     perQuestion: asArray(item.per_question, "questions").map(parseQuestion),
     debugImage,
   };
@@ -114,6 +149,7 @@ export const parseBatchResults = (raw: unknown): BatchResults => {
     schemaVersion,
     generatedAt: typeof root.generated_at === "string" ? root.generated_at : null,
     fillThreshold: typeof root.fill_threshold === "number" ? root.fill_threshold : null,
+    scoring: parseScoring(root.scoring),
     answerKey,
     candidates: asArray(root.candidates, "candidates").map((candidate, index) => parseCandidate(candidate, index)),
     failedImages: asArray(root.failed_images ?? [], "failed images").map((entry) => {

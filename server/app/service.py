@@ -13,7 +13,8 @@ from fastapi import UploadFile, HTTPException
 
 from app.config_loader import load_config_from_json_bytes
 from app.grader import Grader
-from app.models import GradeResult
+from app.models import GradeResult, ScoringPolicy
+from app.scoring import DEFAULT_POLICY, resolve_scoring
 
 grader = Grader(debug=True)
 
@@ -48,6 +49,9 @@ async def start_grading_job(
     list_of_images: List[UploadFile],
     config_json: UploadFile,
     fill_threshold: float = 0.5,
+    scoring_mode: Optional[str] = None,
+    wrong_penalty: Optional[float] = None,
+    points_per_question: Optional[float] = None,
 ) -> str:
     """Reads all uploads into memory, validates the config, and schedules a
     background job that reports progress via `get_job`."""
@@ -58,6 +62,11 @@ async def start_grading_job(
         print(f"[DEBUG]The provided configuration file is invalid: {e}")
         raise HTTPException(status_code=400, detail=f"The configuration file could not be read ({e}). Please upload a valid JSON configuration.")
 
+    try:
+        scoring = resolve_scoring(configuration_file.scoring, scoring_mode, wrong_penalty, points_per_question)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
     images_data: List[Tuple[str, bytes]] = []
     for image in list_of_images:
         images_data.append((image.filename or "unnamed_image", await image.read()))
@@ -65,7 +74,7 @@ async def start_grading_job(
     job_id = uuid.uuid4().hex
     _jobs[job_id] = JobState(status="pending", total=len(images_data))
     task = asyncio.create_task(
-        _run_grading_job(job_id, images_data, configuration_file.correct_answers, fill_threshold)
+        _run_grading_job(job_id, images_data, configuration_file.correct_answers, fill_threshold, scoring)
     )
     _background_tasks[job_id] = task
     return job_id
@@ -76,6 +85,7 @@ async def _run_grading_job(
     images_data: List[Tuple[str, bytes]],
     correct_answers,
     fill_threshold: float,
+    scoring: Optional[ScoringPolicy] = None,
 ) -> None:
     job = _jobs[job_id]
     job.status = "running"
@@ -92,9 +102,16 @@ async def _run_grading_job(
                 image_bytes,
                 correct_answers,
                 fill_threshold=fill_threshold,
+                scoring=scoring,
             )
             list_of_results.append(
-                {"Candidate": filename, "Grade": result.score_percent, "Extended result": json.dumps(result.model_dump())})
+                {
+                    "Candidate": filename,
+                    "Grade": result.score_percent,
+                    "Extended result": json.dumps(result.model_dump()),
+                    "Points": result.awarded_points,
+                    "Max points": result.max_points,
+                })
             graded.append((filename, result))
         except Exception as e:
             print(f"[DEBUG]Error encountered for image={filename}: {e}")
@@ -122,6 +139,7 @@ async def _run_grading_job(
             correct_answers,
             fill_threshold,
             "./debug_results",
+            scoring,
         )
         zip_bytes = build_zip_bytes(list_of_results, "./debug_results", results_payload)
         clear_files_from_directory("./debug_results")
@@ -158,10 +176,12 @@ def build_results_payload(
     correct_answers: Dict[int, object],
     fill_threshold: float,
     debug_results_directory: str,
+    scoring: Optional[ScoringPolicy] = None,
 ) -> dict:
     """Machine-readable description of a batch (`results.json`), consumed by the results viewer.
 
     New top-level fields may be added without bumping `schema_version`; it only changes on breaking changes."""
+    policy = scoring or DEFAULT_POLICY
     candidates = []
     for filename, result in graded:
         debug_path = os.path.join(debug_results_directory, filename)
@@ -172,6 +192,8 @@ def build_results_payload(
                 "question": question.question,
                 "selected": list(question.selected),
                 "is_correct": question.is_correct,
+                "awarded_points": question.awarded_points,
+                "max_points": question.max_points,
                 "correct_answers": _normalise_answer(answer) if answer is not None else None,
                 "confidences": dict(question.confidences),
             })
@@ -180,6 +202,8 @@ def build_results_payload(
             "grade": result.score_percent,
             "correct_count": result.correct_count,
             "total_questions": result.total_questions,
+            "awarded_points": result.awarded_points,
+            "max_points": result.max_points,
             "per_question": per_question,
             "debug_image": f"debug_results/{filename}" if os.path.isfile(debug_path) else None,
         })
@@ -188,6 +212,12 @@ def build_results_payload(
         "schema_version": RESULTS_SCHEMA_VERSION,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "fill_threshold": fill_threshold,
+        "scoring": {
+            "mode": policy.mode,
+            "wrong_penalty": policy.wrong_penalty,
+            "points_per_question": policy.points_per_question,
+            "points": {str(q): p for q, p in sorted(policy.points.items())},
+        },
         "answer_key": {str(q): _normalise_answer(a) for q, a in sorted(correct_answers.items())},
         "candidates": candidates,
         "failed_images": failed_details,

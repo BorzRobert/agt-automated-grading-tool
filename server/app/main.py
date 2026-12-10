@@ -7,7 +7,7 @@ from io import BytesIO
 from app import service, template_generator
 import uvicorn
 from fastapi.middleware.cors import CORSMiddleware
-from typing import List
+from typing import Annotated, List, Optional
 app = FastAPI(title="Automated Grading Tool")
 
 # Comma-separated list of allowed origins, e.g. "https://user.github.io,https://app.vercel.app"
@@ -56,6 +56,9 @@ async def grade_endpoint(
     list_of_images: List[UploadFile] = File(...),
     config_json: UploadFile = File(...),
     fill_threshold: float = Form(0.5),
+    scoring_mode: Annotated[Optional[str], Form()] = None,
+    wrong_penalty: Annotated[Optional[float], Form()] = None,
+    points_per_question: Annotated[Optional[float], Form()] = None,
 ):
     if not list_of_images:
         raise HTTPException(status_code=400, detail="Please upload at least one exam image.")
@@ -66,6 +69,9 @@ async def grade_endpoint(
         list_of_images,
         config_json,
         fill_threshold=fill_threshold,
+        scoring_mode=scoring_mode,
+        wrong_penalty=wrong_penalty,
+        points_per_question=points_per_question,
     )
 
     return {"job_id": job_id}

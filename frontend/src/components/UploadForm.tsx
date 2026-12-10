@@ -5,6 +5,7 @@ import {
   getGradeJobProgress,
   getGradeJobResult,
   startGradeJob,
+  type ScoringOptions,
 } from "../api";
 import { useResults } from "../results/ResultsContext";
 import { DropZone } from "./DropZone";
@@ -22,10 +23,45 @@ const downloadFile = (fileBlob: Blob) =>{
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const PENALTY_PRESETS = [
+  { value: "1", label: "Strict (1.0)", description: "Each wrong option cancels out one correct option." },
+  { value: "0.5", label: "Lenient (0.5)", description: "Each wrong option removes half a correct option." },
+  { value: "0", label: "No penalty (0)", description: "Wrong options are ignored." },
+];
+
+/** Turns the scoring controls into the values to send; returns an error message for invalid input.
+ * With partial points off nothing is sent, so the configuration file stays in charge. */
+const buildScoringOptions = (
+  partialPoints: boolean,
+  penaltyChoice: string,
+  customPenalty: string,
+  points: string,
+): ScoringOptions | string => {
+  if (!partialPoints) return {};
+
+  if (penaltyChoice === "custom" && customPenalty.trim() === "") {
+    return "Enter a wrong-answer penalty between 0 and 1.";
+  }
+  const penalty = Number(penaltyChoice === "custom" ? customPenalty : penaltyChoice);
+  if (!Number.isFinite(penalty) || penalty < 0 || penalty > 1) {
+    return "The wrong-answer penalty must be between 0 and 1.";
+  }
+
+  const value = Number(points);
+  if (points.trim() === "" || !Number.isFinite(value) || value <= 0 || value > 1000) {
+    return "Points per question must be greater than 0 and at most 1000.";
+  }
+  return { mode: "partial", wrongPenalty: penalty, pointsPerQuestion: value };
+};
+
 export const UploadForm: React.FC = () => {
   const [listOfImages, setListOfImages] = useState<File[]>([]);
   const [config, setConfig] = useState<File | null>(null);
   const [fillThreshold, setFillThreshold] = useState(0.5);
+  const [partialPoints, setPartialPoints] = useState(false);
+  const [penaltyChoice, setPenaltyChoice] = useState("1");
+  const [customPenalty, setCustomPenalty] = useState("");
+  const [pointsPerQuestion, setPointsPerQuestion] = useState("1");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ processed: number; total: number } | null>(null);
@@ -47,12 +83,17 @@ export const UploadForm: React.FC = () => {
       setError("Fill threshold must be between 0 and 1.");
       return;
     }
+    const scoring = buildScoringOptions(partialPoints, penaltyChoice, customPenalty, pointsPerQuestion);
+    if (typeof scoring === "string") {
+      setError(scoring);
+      return;
+    }
 
     setLoading(true);
     setProgress({ processed: 0, total: listOfImages.length });
 
     try {
-      const jobId = await startGradeJob(listOfImages, config, fillThreshold);
+      const jobId = await startGradeJob(listOfImages, config, fillThreshold, scoring);
 
       let job = await getGradeJobProgress(jobId);
       setProgress({ processed: job.processed, total: job.total });
@@ -128,6 +169,92 @@ export const UploadForm: React.FC = () => {
             value={fillThreshold}
             onChange={(e) => setFillThreshold(Number(e.target.value))}
           />
+        </div>
+
+        <div className={partialPoints ? "scoring-card open" : "scoring-card"}>
+          <label className="scoring-toggle" htmlFor="partial-points">
+            <input
+              id="partial-points"
+              type="checkbox"
+              checked={partialPoints}
+              onChange={(e) => setPartialPoints(e.target.checked)}
+              aria-controls="partial-points-options"
+              aria-describedby="partial-points-hint"
+            />
+            <span className="scoring-toggle-text">
+              <span className="scoring-toggle-title">Award partial points</span>
+              <span id="partial-points-hint" className="scoring-toggle-hint">
+                {partialPoints
+                  ? "Candidates earn part of a question's points when they mark some, but not all, of its correct answers."
+                  : "A question counts only when all its correct answers (and no others) are marked, unless the configuration file says otherwise."}
+              </span>
+            </span>
+          </label>
+
+          {partialPoints && (
+            <div id="partial-points-options" className="scoring-options">
+              <fieldset className="scoring-penalty">
+                <legend>Penalty for wrong options</legend>
+                {PENALTY_PRESETS.map((preset) => (
+                  <label key={preset.value} className="scoring-choice">
+                    <input
+                      type="radio"
+                      name="wrong-penalty"
+                      value={preset.value}
+                      checked={penaltyChoice === preset.value}
+                      onChange={() => setPenaltyChoice(preset.value)}
+                    />
+                    <span>
+                      <strong>{preset.label}</strong>
+                      <small>{preset.description}</small>
+                    </span>
+                  </label>
+                ))}
+                <label className="scoring-choice">
+                  <input
+                    type="radio"
+                    name="wrong-penalty"
+                    value="custom"
+                    checked={penaltyChoice === "custom"}
+                    onChange={() => setPenaltyChoice("custom")}
+                  />
+                  <span>
+                    <strong>Custom</strong>
+                    <small>A value between 0 and 1.</small>
+                  </span>
+                </label>
+                {penaltyChoice === "custom" && (
+                  <input
+                    id="custom-penalty"
+                    aria-label="Custom penalty"
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    placeholder="0.25"
+                    value={customPenalty}
+                    onChange={(e) => setCustomPenalty(e.target.value)}
+                  />
+                )}
+              </fieldset>
+
+              <div className="input-group">
+                <label htmlFor="points-per-question">Points per question</label>
+                <input
+                  id="points-per-question"
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={pointsPerQuestion}
+                  onChange={(e) => setPointsPerQuestion(e.target.value)}
+                />
+                <small className="scoring-note">
+                  Single-answer questions are always all-or-nothing. To give a specific question more points, use
+                  <code> points </code> in the configuration file.
+                </small>
+              </div>
+            </div>
+          )}
         </div>
 
         <button type="submit" disabled={loading}>

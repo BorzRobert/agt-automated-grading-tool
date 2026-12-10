@@ -71,6 +71,27 @@ export const TutorialPage: React.FC = () => {
             The default fill threshold is 0.5, which preserves the current grading behavior. Increase
             or decrease it if you want a stricter or looser answer selection threshold.
           </p>
+          <p>
+            By default every question is all-or-nothing. To give partial credit when a candidate marks
+            some, but not all, of the correct answers, add an optional <code>scoring</code> object to the
+            configuration (or tick <strong>Award partial points</strong> on the form, which reveals the penalty and
+                        points options and overrides the file). The wrong-answer penalty is between 0 (ignore wrong extras) and 1 (strict), and
+            <code>points</code> overrides the points of single questions. Single-answer questions always stay
+            all-or-nothing.
+          </p>
+          <pre className="code-block">{`{
+  "correct_answers": {
+    "1": ["A", "C"],
+    "2": "B",
+    "3": ["B", "D", "E"]
+  },
+  "scoring": {
+    "mode": "partial",
+    "wrong_penalty": 0.5,
+    "points_per_question": 1,
+    "points": { "3": 2 }
+  }
+}`}</pre>
         </section>
 
         <section className="tutorial-step">

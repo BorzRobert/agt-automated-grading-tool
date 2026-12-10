@@ -3,7 +3,7 @@ import zipfile
 from io import BytesIO
 
 from app import service
-from app.models import BoxResult, GradeResult
+from app.models import BoxResult, GradeResult, ScoringPolicy
 
 
 def _graded_result() -> GradeResult:
@@ -51,6 +51,32 @@ def test_results_json_is_added_next_to_the_existing_files(tmp_path):
     assert questions[1]["correct_answers"] == ["A", "C"]
     assert questions[1]["selected"] == []
     assert questions[2]["correct_answers"] is None
+
+
+def test_results_json_echoes_policy_and_points(tmp_path):
+    result = GradeResult(
+        total_questions=1,
+        correct_count=0,
+        score_percent=50.0,
+        awarded_points=1.0,
+        max_points=2.0,
+        per_question=[
+            BoxResult(question=1, selected=["A"], is_correct=False, awarded_points=1.0, max_points=2.0),
+        ],
+    )
+    policy = ScoringPolicy(mode="partial", wrong_penalty=0.5, points={1: 2})
+    payload = service.build_results_payload([("ana.jpg", result)], [], {1: ["A", "B"]}, 0.5, str(tmp_path), policy)
+
+    assert payload["scoring"] == {
+        "mode": "partial",
+        "wrong_penalty": 0.5,
+        "points_per_question": 1.0,
+        "points": {"1": 2.0},
+    }
+    ana = payload["candidates"][0]
+    assert (ana["awarded_points"], ana["max_points"]) == (1.0, 2.0)
+    assert ana["per_question"][0]["awarded_points"] == 1.0
+    assert ana["per_question"][0]["max_points"] == 2.0
 
 
 def test_zip_without_payload_keeps_the_previous_layout(tmp_path):

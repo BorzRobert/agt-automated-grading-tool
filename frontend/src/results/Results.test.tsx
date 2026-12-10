@@ -119,6 +119,38 @@ describe('Results viewer', () => {
     expect(screen.getByText('Showing 0 of 2')).toBeInTheDocument();
   });
 
+  it('shows partial credit and points when the batch used partial scoring', async () => {
+    const partialPayload = {
+      ...payload,
+      scoring: { mode: 'partial', wrong_penalty: 0.5, points_per_question: 1, points: {} },
+      candidates: [
+        {
+          candidate: 'ana.jpg',
+          grade: 75,
+          correct_count: 1,
+          total_questions: 2,
+          awarded_points: 1.5,
+          max_points: 2,
+          debug_image: null,
+          per_question: [
+            { ...question(1, ['A'], ['A'], true, { A: 0.9 }), awarded_points: 1, max_points: 1 },
+            { ...question(2, ['B'], ['B', 'C'], false, { B: 0.8, C: 0.0 }), awarded_points: 0.5, max_points: 1 },
+          ],
+        },
+      ],
+    };
+    vi.mocked(storage.loadResultsZip).mockResolvedValue(makeZip(partialPayload));
+    const user = userEvent.setup();
+    renderAt('/results');
+
+    await user.click(await screen.findByRole('button', { name: /ana\.jpg/ }));
+
+    expect(screen.getByText(/1\.5\/2 pts/)).toBeInTheDocument();
+    expect(screen.getByText('Partially correct')).toBeInTheDocument();
+    expect(screen.getByText('0.5 / 1 pts')).toBeInTheDocument();
+    expect(screen.getByText(/1 partially correct/)).toBeInTheDocument();
+  });
+
   it('clearing the results removes the tab and leaves the page', async () => {
     vi.mocked(storage.loadResultsZip).mockResolvedValue(makeZip());
     const user = userEvent.setup();

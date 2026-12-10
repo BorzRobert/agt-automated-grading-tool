@@ -1,8 +1,9 @@
-from typing import List, Dict
+from typing import List, Dict, Optional
 
 from app.utils import load_image_from_bytes, compute_fill_confidence
 from app.image_processor import ImageProcessor
-from app.models import BoxResult, GradeResult
+from app.models import BoxResult, GradeResult, ScoringPolicy
+from app.scoring import DEFAULT_POLICY, max_points_for, score_question
 
 LETTER_MAP = ["A", "B", "C", "D", "E", "F"]
 
@@ -17,6 +18,7 @@ class Grader:
         image_bytes: bytes,
         configuration: dict,
         fill_threshold: float = 0.5,
+        scoring: Optional[ScoringPolicy] = None,
     ) -> GradeResult:
         image = load_image_from_bytes(image_bytes)
         boxes, ink_image, number_of__questions, number_of_choices = self.image_processor.detect_guided_boxes(image_name, image)
@@ -28,8 +30,11 @@ class Grader:
             for start in range(0, len(boxes), number_of_choices)
         ][:number_of__questions]
 
+        policy = scoring or DEFAULT_POLICY
         per_question_results = []
         correct_count = 0
+        total_awarded = 0.0
+        total_max = 0.0
         for question_index, row in enumerate(question_boxes, start=1):
             letter_confidence: Dict[str, float] = {}
             selected_letters: List[str] = []
@@ -49,27 +54,37 @@ class Grader:
 
             correct_answer = configuration.get(question_index)
             if correct_answer is None:
+                # Questions without a key score nothing but still count towards the maximum.
                 is_correct = None
+                awarded_points = 0.0
+                max_points = max_points_for(policy, question_index)
             else:
                 correct_set = {correct_answer} if isinstance(correct_answer, str) else set(correct_answer)
-                selected_set = set(selected_letters)
-                is_correct = selected_set == correct_set
+                awarded_points, max_points, is_correct = score_question(
+                    selected_letters, correct_set, policy, question_index
+                )
                 if is_correct:
                     correct_count += 1
 
+            total_awarded += awarded_points
+            total_max += max_points
             per_question_results.append(BoxResult(
                 question=question_index,
                 selected=selected_letters,
                 is_correct=is_correct,
+                awarded_points=awarded_points,
+                max_points=max_points,
                 confidences=letter_confidence
             ))
 
-        score_percent = (correct_count / number_of__questions) * 100.0 if number_of__questions else 0.0
+        score_percent = (total_awarded / total_max) * 100.0 if total_max else 0.0
 
         return GradeResult(
             total_questions=number_of__questions,
             correct_count=correct_count,
             score_percent=round(score_percent, 4),
+            awarded_points=round(total_awarded, 2),
+            max_points=round(total_max, 2),
             per_question=per_question_results,
             debug={
                 "boxes_detected": len(boxes),
