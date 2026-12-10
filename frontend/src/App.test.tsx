@@ -29,7 +29,7 @@ describe('App routing', () => {
     expect(screen.getByRole('link', { name: /upload form/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: /upload form/i }));
-    expect(screen.getByRole('heading', { name: /automated grading tool/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/fill threshold/i)).toBeInTheDocument();
   });
 
   it('toggles the compact menu and closes it after choosing a page', async () => {
@@ -70,7 +70,7 @@ describe('App routing', () => {
     expect(screen.getByRole('heading', { name: /generate a blank template/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /blank template/i })).toHaveClass('active');
     expect(screen.getByRole('link', { name: /upload form/i })).not.toHaveClass('active');
-    expect(screen.queryByRole('heading', { name: /automated grading tool/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/fill threshold/i)).not.toBeInTheDocument();
   });
 });
 

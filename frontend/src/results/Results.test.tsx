@@ -74,7 +74,7 @@ describe('Results viewer', () => {
   it('hides the Results tab and redirects to the upload form when there is no batch', async () => {
     renderAt('/results');
 
-    expect(await screen.findByRole('heading', { name: /automated grading tool/i })).toBeInTheDocument();
+    expect(await screen.findByLabelText(/fill threshold/i)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /^results$/i })).not.toBeInTheDocument();
   });
 
@@ -126,7 +126,7 @@ describe('Results viewer', () => {
 
     await user.click(await screen.findByRole('button', { name: /clear results/i }));
 
-    expect(await screen.findByRole('heading', { name: /automated grading tool/i })).toBeInTheDocument();
+    expect(await screen.findByLabelText(/fill threshold/i)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /^results$/i })).not.toBeInTheDocument();
     expect(storage.clearResultsZip).toHaveBeenCalled();
   });

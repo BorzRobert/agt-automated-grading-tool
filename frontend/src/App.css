@@ -95,7 +95,6 @@
   margin: 0 auto;
 }
 
-.upload-form h2,
 .tutorial-page h2 {
   margin-top: 0;
   margin-bottom: 0.5rem;
@@ -487,7 +486,6 @@ button.dropzone-clear {
     padding: 1.25rem;
   }
 
-  .upload-form h2,
   .tutorial-page h2 {
     font-size: 1.5rem;
   }

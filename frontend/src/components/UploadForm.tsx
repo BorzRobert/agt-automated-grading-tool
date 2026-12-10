@@ -96,7 +96,6 @@ export const UploadForm: React.FC = () => {
 
   return (
     <div className="upload-form">
-      <h2>Automated Grading Tool</h2>
       <form onSubmit={handleSubmit}>
         <DropZone
           id="exam-images"
